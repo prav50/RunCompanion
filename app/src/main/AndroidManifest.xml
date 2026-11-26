@@ -14,7 +14,11 @@
     <!-- Phase 5: Strava sync. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Phase 2 adds BLUETOOTH_SCAN / BLUETOOTH_CONNECT; Phase 6 adds location. -->
+    <!-- Phase 2: the heart-rate strap. The scan is only for straps, never used to find location. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Phase 6 adds location. -->
 
     <queries>
         <intent>

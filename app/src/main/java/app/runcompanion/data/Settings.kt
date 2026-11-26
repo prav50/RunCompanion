@@ -3,6 +3,7 @@ package app.runcompanion.data
 import android.content.Context
 import android.content.SharedPreferences
 import app.runcompanion.core.CueSettings
+import app.runcompanion.core.HrZones
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,7 +30,23 @@ data class AppSettings(
     val vibration: Boolean = true,
     /** Developer setting: 1 = normal, 10 or 30 = test mode. */
     val testSpeed: Int = 1,
+    // Phase 2: heart-rate strap and zones
+    val hrAddress: String? = null,
+    val hrName: String? = null,
+    /** 0 = not set. */
+    val maxHr: Int = 0,
+    val useCustomZones: Boolean = false,
+    /** Lowest bpm of zones 1–5, e.g. "120,135,150,165,178" (copied from the Fenix 6). */
+    val customZones: String = "",
+    val zoneAlerts: Boolean = true,
 ) {
+    /** The zones in use, or null if neither max HR nor custom zones are set. */
+    fun hrZones(): HrZones? = when {
+        useCustomZones -> HrZones.parse(customZones)
+        maxHr in 100..230 -> HrZones.fromMax(maxHr)
+        else -> null
+    }
+
     fun cueSettings() = CueSettings(
         countdownBeforeChange = countdownBeforeChange,
         countdownSeconds = 5,
@@ -59,6 +76,12 @@ class SettingsStore private constructor(context: Context) {
             .putString("noEarphones", s.noEarphones.name)
             .putBoolean("vibration", s.vibration)
             .putInt("testSpeed", s.testSpeed)
+            .putString("hrAddress", s.hrAddress)
+            .putString("hrName", s.hrName)
+            .putInt("maxHr", s.maxHr)
+            .putBoolean("useCustomZones", s.useCustomZones)
+            .putString("customZones", s.customZones)
+            .putBoolean("zoneAlerts", s.zoneAlerts)
             .apply()
         _state.value = s
     }
@@ -76,6 +99,12 @@ class SettingsStore private constructor(context: Context) {
             noEarphones = runCatching { NoEarphones.valueOf(prefs.getString("noEarphones", d.noEarphones.name)!!) }.getOrDefault(d.noEarphones),
             vibration = prefs.getBoolean("vibration", d.vibration),
             testSpeed = prefs.getInt("testSpeed", d.testSpeed),
+            hrAddress = prefs.getString("hrAddress", null),
+            hrName = prefs.getString("hrName", null),
+            maxHr = prefs.getInt("maxHr", d.maxHr),
+            useCustomZones = prefs.getBoolean("useCustomZones", d.useCustomZones),
+            customZones = prefs.getString("customZones", d.customZones) ?: "",
+            zoneAlerts = prefs.getBoolean("zoneAlerts", d.zoneAlerts),
         )
     }
 

@@ -104,8 +104,12 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
                         }
                         Row {
                             Stat("Segments", "${laps.size}", Modifier.weight(1f))
-                            // Phase 2: average and max HR; Phase 6: distance and pace.
+                            // Phase 6 adds distance and pace.
                             Stat("Paused", Planner.elapsedClock((r.elapsedMs - r.timerMs).coerceAtLeast(0)), Modifier.weight(1f))
+                        }
+                        if (r.avgHr != null) Row {
+                            Stat("Avg heart rate", "${r.avgHr}", Modifier.weight(1f))
+                            Stat("Max heart rate", "${r.maxHr ?: "—"}", Modifier.weight(1f))
                         }
                     }
                 }
@@ -224,6 +228,7 @@ private fun LapRow(l: LapEntity) {
             val extra = listOfNotNull(
                 if (l.repeatCount != null && l.repeatCount > 1) "repeat ${l.repeatNumber}/${l.repeatCount}" else null,
                 if (l.skipped) "skipped" else null,
+                l.avgHr?.let { "♥ avg $it, max ${l.maxHr}" },
             )
             if (extra.isNotEmpty()) Text(extra.joinToString(" · "), color = C.Dim, fontSize = 13.sp)
         }

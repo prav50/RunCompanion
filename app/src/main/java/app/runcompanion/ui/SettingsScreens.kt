@@ -1,6 +1,14 @@
 package app.runcompanion.ui
 
 import android.content.Intent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import app.runcompanion.BuildConfig
+import app.runcompanion.core.ZoneAlert
+import app.runcompanion.service.HrSensor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
@@ -80,6 +88,10 @@ fun SettingsScreen(vm: AppViewModel) {
     val backup by vm.backup.state.collectAsState()
     val strava by vm.strava.account.collectAsState()
     val fitSave by vm.fitSave.state.collectAsState()
+    val hrLive by remember { HrSensor.get(context) }.state.collectAsState()
+    if (s.hrAddress != null) KeepStrapConnected("settings")
+    var maxHrText by remember { mutableStateOf(if (s.maxHr > 0) s.maxHr.toString() else "") }
+    var zonesText by remember { mutableStateOf(s.customZones) }
     val chooseFitFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         try {
@@ -174,6 +186,55 @@ fun SettingsScreen(vm: AppViewModel) {
                 Panel { Text("Kilometres, min/km (metric)", color = C.Text, fontSize = 16.sp) }
             }
             item {
+                SectionTitle("Heart rate")
+                Panel {
+                    Text(s.hrName ?: "No strap set up", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (s.hrAddress != null) Text(strapStatusText(hrLive), color = C.Dim, fontSize = 15.sp)
+                    BigButton(
+                        if (s.hrAddress == null) "Set up strap…" else "Change strap…", { vm.go(Screen.HrStrap) },
+                        Modifier.fillMaxWidth(), color = C.PanelHi, textColor = C.Text,
+                    )
+                    Text("Zones", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    RadioRow("From my max heart rate", !s.useCustomZones) { vm.settings.update { it.copy(useCustomZones = false) } }
+                    RadioRow("My own zones (e.g. from the Fenix 6)", s.useCustomZones) { vm.settings.update { it.copy(useCustomZones = true) } }
+                    if (!s.useCustomZones) {
+                        OutlinedTextField(
+                            maxHrText,
+                            { t ->
+                                maxHrText = t.filter(Char::isDigit).take(3)
+                                vm.settings.update { it.copy(maxHr = maxHrText.toIntOrNull() ?: 0) }
+                            },
+                            Modifier.fillMaxWidth(), label = { Text("Max heart rate (bpm)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            zonesText,
+                            { t ->
+                                zonesText = t
+                                vm.settings.update { it.copy(customZones = t) }
+                            },
+                            Modifier.fillMaxWidth(), label = { Text("Lowest bpm of zones 1 to 5") },
+                            placeholder = { Text("120, 135, 150, 165, 178") }, singleLine = true,
+                        )
+                    }
+                    val zones = s.hrZones()
+                    if (zones == null) {
+                        Text(
+                            if (s.useCustomZones) "Enter five rising numbers, separated by commas." else "Enter a max heart rate between 100 and 230.",
+                            color = C.WarmCool, fontSize = 14.sp,
+                        )
+                    } else {
+                        (1..5).forEach { z -> Text("Zone $z: ${zones.label(z)}", color = zoneColor(z), fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    ToggleRow(
+                        "Warn when outside a segment's target zone",
+                        "After 20 s out of the zone, never in a segment's first minute, at most every 90 s",
+                        s.zoneAlerts,
+                    ) { v -> vm.settings.update { it.copy(zoneAlerts = v) } }
+                }
+            }
+            item {
                 SectionTitle("Strava")
                 Panel {
                     val a = strava
@@ -258,12 +319,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     }
                 }
             }
-            item {
-                SectionTitle("Coming in later phases")
-                Panel {
-                    Text("Heart-rate strap (Polar H10) — Phase 2", color = C.Dim, fontSize = 16.sp)
-                }
-            }
+
             item {
                 SectionTitle("Developer")
                 Panel {
@@ -273,6 +329,13 @@ fun SettingsScreen(vm: AppViewModel) {
                         RadioRow(label, s.testSpeed == v) { vm.settings.update { it.copy(testSpeed = v) } }
                     }
                 }
+            }
+            item {
+                Text(
+                    "Run Companion ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
+                    color = C.Dim, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
+                )
             }
         }
     }
@@ -339,6 +402,9 @@ fun TestCuesScreen(vm: AppViewModel) {
         Triple("Halfway", Speech.halfway(300_000), null),
         Triple("Periodic status", Speech.status(20 * 60_000L, 28 * 60_000L), null),
         Triple("Workout complete", Speech.complete(34 * 60_000L), Buzz.COMPLETE),
+        Triple("Heart rate (periodic status)", Speech.heartRate(152, 3), null),
+        Triple("Outside target zone", Speech.zoneAlert(ZoneAlert(168, 3, above = true)), Buzz.ALERT),
+        Triple("Strap disconnected", Speech.STRAP_LOST, Buzz.ALERT),
     )
 
     ScreenScaffold("Test cues", onBack = { vm.back() }) {

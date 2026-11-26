@@ -45,6 +45,7 @@ object Speech {
         if (p.firstInRepeat && p.repeatCount != null && p.repeatCount > 1) {
             sb.append(" Repeat ${p.repeatNumber} of ${p.repeatCount}.")
         }
+        (p.segment.target as? Target.HrZone)?.let { sb.append(" Zone ${it.zone}.") }
         return sb.toString()
     }
 
@@ -64,6 +65,18 @@ object Speech {
 
     fun resumedAfterRestart(p: PlannedSegment, remainingMs: Long) =
         "Workout resumed. ${p.segment.name}, ${duration(remainingMs)} left."
+
+    // ---- Phase 2: heart rate ----
+
+    /** "Heart rate 152, zone 3." */
+    fun heartRate(bpm: Int, zone: Int?) = if (zone != null && zone > 0) "Heart rate $bpm, zone $zone." else "Heart rate $bpm."
+
+    fun zoneAlert(a: ZoneAlert) =
+        if (a.above) "Heart rate ${a.bpm}, above zone ${a.targetZone}. Ease off."
+        else "Heart rate ${a.bpm}, below zone ${a.targetZone}. Pick it up."
+
+    const val STRAP_LOST = "Heart rate strap disconnected."
+    const val STRAP_CONNECTED = "Heart rate strap connected."
 
     const val PAUSED = "Paused."
     const val RESUMED = "Resumed."

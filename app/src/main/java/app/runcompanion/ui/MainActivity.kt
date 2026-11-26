@@ -46,6 +46,7 @@ sealed interface Screen {
     data object History : Screen
     data object Settings : Screen
     data object TestCues : Screen
+    data object HrStrap : Screen
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -180,5 +181,6 @@ fun App(vm: AppViewModel = viewModel()) {
         Screen.History -> HistoryScreen(vm)
         Screen.Settings -> SettingsScreen(vm)
         Screen.TestCues -> TestCuesScreen(vm)
+        Screen.HrStrap -> HrStrapScreen(vm)
     }
 }

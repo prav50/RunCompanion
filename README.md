@@ -1,4 +1,4 @@
-# Run Companion: Phase 1 (MVP), FIT auto-save and library backup
+# Run Companion: Phase 1 (MVP), Phase 2 (heart rate), FIT auto-save and library backup
 
 A personal Android app for the Galaxy S24 that guides time-based interval workouts with voice and
 vibration cues, so the phone can stay locked in a pouch. Built from the *Running Companion App —
@@ -22,6 +22,40 @@ Specification* (Phase 1).
 - **Test cues** screen to try every voice line and vibration pattern before a run.
 - **Test mode** (Settings → Developer): plays workouts at 10× or 30× speed. Test runs are marked
   as tests.
+
+## New in version 0.3: heart rate (Phase 2)
+
+- **Polar H10 (or any Bluetooth heart-rate strap).** Choose it once in Settings → Heart rate. The
+  app connects at the start of each workout (and on the workout preview, so it's ready), and
+  reconnects by itself after a dropout.
+- **Live heart rate** in big type on the workout screen, coloured by zone, with the segment's target
+  zone if it has one. The preview shows whether the strap is connected before you press Start.
+- **Recorded every second**, with average and max heart rate for the run and each segment on the
+  summary. The FIT file includes it, so Strava and Garmin Connect show it too.
+- **Zones** from your max heart rate (Garmin's 50/60/70/80/90 % split) or your own five numbers,
+  e.g. copied from the Fenix 6.
+- **Target zones per segment**: in the workout editor, tap ♥ on a segment and choose a zone. The
+  segment cue then ends with "Zone 2", and if you stay outside the zone you hear e.g. "Heart rate
+  168, above zone 3. Ease off." It waits a minute into each segment, needs 20 s out of zone, and
+  repeats at most every 90 s. You can turn these warnings off in Settings.
+- **Spoken alerts** when the strap drops out for 10 s ("Heart rate strap disconnected") and when it
+  comes back. Periodic status calls (if on) include heart rate.
+- **Strap battery** shows in Settings and on the strap screen.
+- **Version number** at the bottom of Settings.
+
+## Set up the heart-rate strap (one-off, 2 minutes)
+
+1. Put the strap on, with the electrodes wet, so it wakes up.
+2. In the app: ⋯ → Settings → Heart rate → **Set up strap…**. Allow **Nearby devices** when asked.
+3. Tap your strap (e.g. *Polar H10 1A2B3C4D*) in the list. Within a few seconds the screen shows
+   "♥ 72 bpm".
+4. Back in Settings, enter your **max heart rate**, or choose **My own zones** and type the lowest
+   bpm of zones 1 to 5 from the Fenix 6 (Garmin Connect → Settings → User settings → Heart rate
+   zones), e.g. `120, 135, 150, 165, 178`.
+
+The strap doesn't need pairing in the phone's Bluetooth settings. It can only hold a couple of
+connections at once, so if it won't connect, check nothing else (an old app, a gym machine) is
+connected to it.
 
 ## New in version 0.2
 
@@ -118,6 +152,16 @@ Updates go the same way: open the project and press Run ▶.
 - [ ] Every cue is on time and felt through the pouch.
 - [ ] The run appears in History, and the summary times are correct.
 - [ ] Use **Save FIT file…**, then upload it on strava.com (*＋ → Upload activity → File*).
+
+## Phase 2 test checklist (spec §11)
+
+- [ ] Wear the strap, open a workout preview: it says "♥ … bpm".
+- [ ] Give one run segment a target zone in the editor. In test mode at 10×, check the segment cue
+      ends with "Zone …" and that you hear an above/below warning when out of zone.
+- [ ] Mid-run, unclip the strap: after about 10 s you hear "Heart rate strap disconnected". Clip it
+      back on: "Heart rate strap connected", and the readout comes back.
+- [ ] After the run, the summary shows average and max heart rate, and each segment shows its own.
+- [ ] Upload the FIT file: Strava or Garmin Connect shows the heart-rate graph.
 
 ## FIT file check
 

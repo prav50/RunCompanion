@@ -16,6 +16,10 @@ data class ActiveState(
     /** 3, 2, 1 while the optional start countdown runs; null otherwise. */
     val startCountdown: Int? = null,
     val testSpeed: Int = 1,
+    // Phase 2: live heart rate. hrLink is null when no strap is set up.
+    val hr: Int? = null,
+    val hrZone: Int? = null,
+    val hrLink: HrLink? = null,
 )
 
 object ActiveSession {

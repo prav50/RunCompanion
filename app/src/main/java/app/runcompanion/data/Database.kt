@@ -169,6 +169,9 @@ abstract class RunDao {
     @Insert
     abstract suspend fun insertLap(l: LapEntity): Long
 
+    @Update
+    abstract suspend fun updateLaps(l: List<LapEntity>)
+
     @Insert
     abstract suspend fun insertSamples(s: List<SampleEntity>)
 

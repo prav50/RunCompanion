@@ -34,6 +34,7 @@ import app.runcompanion.core.RepeatBlock
 import app.runcompanion.core.Segment
 import app.runcompanion.core.SegmentType
 import app.runcompanion.core.Step
+import app.runcompanion.core.Target
 import app.runcompanion.core.Workout
 
 /* Editable copies of the model. Durations are kept as text so the fields can be half-typed. */
@@ -47,6 +48,8 @@ private data class ESeg(
     val minutes: String = "5",
     val seconds: String = "0",
     val cue: String = "",
+    /** Kept as-is so editing never loses a target (HR zone now; pace from Phase 6). */
+    val target: Target? = null,
 ) {
     fun durationMs(): Long? {
         val m = minutes.trim().ifEmpty { "0" }.toIntOrNull() ?: return null
@@ -57,13 +60,13 @@ private data class ESeg(
     }
 
     fun toSegment(): Segment? = durationMs()?.let {
-        Segment(type, label.trim().ifEmpty { null }, durationMs = it, cue = cue.trim().ifEmpty { null })
+        Segment(type, label.trim().ifEmpty { null }, durationMs = it, target = target, cue = cue.trim().ifEmpty { null })
     }
 
     companion object {
         fun from(s: Segment) = ESeg(
             type = s.type, label = s.label ?: "", minutes = (s.durationMs / 60_000).toString(),
-            seconds = ((s.durationMs / 1000) % 60).toString(), cue = s.cue ?: "",
+            seconds = ((s.durationMs / 1000) % 60).toString(), cue = s.cue ?: "", target = s.target,
         )
     }
 }
@@ -200,6 +203,7 @@ private fun SegmentEditor(
     inRepeat: Boolean = false,
 ) {
     var typeMenu by remember { mutableStateOf(false) }
+    var zoneMenu by remember { mutableStateOf(false) }
     Panel(if (inRepeat) Modifier.padding(start = 12.dp) else Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -209,6 +213,18 @@ private fun SegmentEditor(
                 DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                     SegmentType.entries.forEach { t ->
                         DropdownMenuItem(text = { Text(t.display) }, onClick = { typeMenu = false; onChange(seg.copy(type = t)) })
+                    }
+                }
+            }
+            Box {
+                val zone = (seg.target as? Target.HrZone)?.zone
+                TextButton(onClick = { zoneMenu = true }) {
+                    Text(zone?.let { "♥ Z$it ▾" } ?: "♥ – ▾", color = if (zone != null) zoneColor(zone) else C.Dim, fontSize = 17.sp)
+                }
+                DropdownMenu(expanded = zoneMenu, onDismissRequest = { zoneMenu = false }) {
+                    DropdownMenuItem(text = { Text("No heart-rate target") }, onClick = { zoneMenu = false; onChange(seg.copy(target = null)) })
+                    (1..5).forEach { z ->
+                        DropdownMenuItem(text = { Text("Target zone $z") }, onClick = { zoneMenu = false; onChange(seg.copy(target = Target.HrZone(z))) })
                     }
                 }
             }

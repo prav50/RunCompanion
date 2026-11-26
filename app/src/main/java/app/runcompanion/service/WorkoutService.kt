@@ -12,6 +12,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import app.runcompanion.core.EngineEvent
+import app.runcompanion.core.HrSummary
+import app.runcompanion.core.HrTargetMonitor
+import app.runcompanion.core.Target
 import app.runcompanion.core.PlannedSegment
 import app.runcompanion.core.Planner
 import app.runcompanion.core.Speech
@@ -51,6 +54,7 @@ class WorkoutService : Service() {
         const val ACTION_SKIP = "app.runcompanion.SKIP"
         const val ACTION_END = "app.runcompanion.END"
         const val EXTRA_WORKOUT_ID = "workoutId"
+        private const val HR_USER = "workout"
 
         fun start(context: Context, workoutId: Long) {
             context.startForegroundService(
@@ -96,6 +100,14 @@ class WorkoutService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var mediaSession: MediaSession? = null
 
+    // Phase 2: heart rate
+    private lateinit var hr: HrSensor
+    private val hrMonitor = HrTargetMonitor()
+    private var workoutRealStart = 0L
+    private var strapEverConnected = false
+    private var strapLostSince: Long? = null
+    private var strapLostAnnounced = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -105,6 +117,7 @@ class WorkoutService : Service() {
         cues = CuePlayer(this) { settings.current }
         notification = WorkoutNotification(this)
         recovery = RecoveryStore(this)
+        hr = HrSensor.get(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -166,6 +179,7 @@ class WorkoutService : Service() {
             speed = s.testSpeed.coerceIn(1, 60)
             plan = Planner.plan(w)
             holdWakeAndSession()
+            hr.acquire(HR_USER) // start connecting to the strap during the countdown
             notification.cancelResumePrompt()
 
             if (s.startCountdown) {
@@ -180,6 +194,7 @@ class WorkoutService : Service() {
 
             startWall = System.currentTimeMillis()
             startElapsed = SystemClock.elapsedRealtime()
+            workoutRealStart = startElapsed
             nextSampleActive = 0
             runId = withContext(db) {
                 repo.runs.insertRun(
@@ -219,6 +234,8 @@ class WorkoutService : Service() {
         }
         notification.cancelResumePrompt()
         holdWakeAndSession()
+        hr.acquire(HR_USER)
+        workoutRealStart = SystemClock.elapsedRealtime()
         val e = engine!!
         // Catch up silently on anything missed while the app was dead, recording the laps.
         catchingUp = true
@@ -266,6 +283,7 @@ class WorkoutService : Service() {
                 val now = runClock()
                 e.tick(now)
                 recordSamples(e, now)
+                heartRateTick(e, now)
                 publish()
                 val real = SystemClock.elapsedRealtime()
                 if (real - lastSave >= 5_000) { saveRecovery(); lastSave = real }
@@ -281,8 +299,8 @@ class WorkoutService : Service() {
         val active = e.activeAt(now)
         while (nextSampleActive <= active) {
             val sampleRun = now - (active - nextSampleActive)
-            // Phase 2 adds heart rate here; Phase 6 adds location and speed.
-            sampleBuffer += SampleEntity(runId = runId, time = startWall + sampleRun)
+            // Phase 6 adds location and speed.
+            sampleBuffer += SampleEntity(runId = runId, time = startWall + sampleRun, heartRate = hr.freshBpm())
             nextSampleActive += 1000
         }
         if (sampleBuffer.size >= 30) flushSamples()
@@ -309,7 +327,45 @@ class WorkoutService : Service() {
     private fun publish() {
         val e = engine ?: return
         if (e.finished) return
-        ActiveSession.state.value = ActiveState(runId, workoutName, e.status(runClock()), testSpeed = speed)
+        val bpm = hr.freshBpm()
+        val s = settings.current
+        ActiveSession.state.value = ActiveState(
+            runId, workoutName, e.status(runClock()), testSpeed = speed,
+            hr = bpm, hrZone = bpm?.let { s.hrZones()?.zoneOf(it) },
+            hrLink = if (s.hrAddress != null) hr.state.value.link else null,
+        )
+    }
+
+    /** Strap dropout / reconnection announcements and target-zone warnings (Phase 2). */
+    private fun heartRateTick(e: WorkoutEngine, now: Long) {
+        val s = settings.current
+        if (s.hrAddress == null || e.paused || e.finished) return
+        val bpm = hr.freshBpm()
+        val real = SystemClock.elapsedRealtime()
+        if (bpm != null) {
+            // Say so if it came back after a dropout, or connected late (more than 20 s into the run).
+            if (strapLostAnnounced || (!strapEverConnected && real - workoutRealStart > 20_000)) {
+                cues.speak(Speech.STRAP_CONNECTED)
+                cues.buzz(Buzz.ALERT)
+            }
+            strapEverConnected = true
+            strapLostSince = null
+            strapLostAnnounced = false
+        } else if (strapEverConnected && !strapLostAnnounced) {
+            val since = strapLostSince ?: real.also { strapLostSince = it }
+            if (real - since >= 10_000) {
+                strapLostAnnounced = true
+                cues.speak(Speech.STRAP_LOST)
+                cues.buzz(Buzz.ALERT)
+            }
+        }
+        if (!s.zoneAlerts) return
+        val cur = e.status(now).current ?: return
+        val target = (cur.segment.target as? Target.HrZone)?.zone
+        hrMonitor.update(e.activeAt(now), cur.index, target, bpm, s.hrZones())?.let {
+            cues.speak(Speech.zoneAlert(it))
+            cues.buzz(Buzz.ALERT)
+        }
     }
 
     private fun refreshNotification() {
@@ -340,7 +396,10 @@ class WorkoutService : Service() {
                 cues.buzz(Buzz.TICK)
             }
             is EngineEvent.Halfway -> if (!silent) cues.speak(Speech.halfway(event.remainingMs))
-            is EngineEvent.PeriodicStatus -> if (!silent) cues.speak(Speech.status(event.activeMs, event.remainingMs))
+            is EngineEvent.PeriodicStatus -> if (!silent) {
+                val hrText = hr.freshBpm()?.let { " " + Speech.heartRate(it, settings.current.hrZones()?.zoneOf(it)) } ?: ""
+                cues.speak(Speech.status(event.activeMs, event.remainingMs) + hrText)
+            }
             is EngineEvent.Paused -> {
                 cues.speak(Speech.PAUSED, interrupt = true)
                 cues.buzz(Buzz.TICK)
@@ -386,10 +445,20 @@ class WorkoutService : Service() {
                 if (repo.runs.laps(id).isEmpty()) {
                     repo.runs.deleteRun(id) // ended before anything happened: nothing worth keeping
                 } else {
+                    // Phase 2: average and max heart rate for the run and for each lap.
+                    val readings = repo.runs.samples(id).filter { it.heartRate != null }
+                    val runHr = HrSummary.of(readings.map { it.heartRate!! })
+                    if (runHr != null) {
+                        repo.runs.updateLaps(repo.runs.laps(id).map { l ->
+                            val lapHr = HrSummary.of(readings.filter { it.time >= l.startTime && it.time < l.endTime }.map { it.heartRate!! })
+                            l.copy(avgHr = lapHr?.avg, maxHr = lapHr?.max)
+                        })
+                    }
                     repo.runs.updateRun(
                         run.copy(
                             endTime = startWall + event.runMs, elapsedMs = event.runMs, timerMs = event.activeMs,
                             completed = event.completed, finished = true,
+                            avgHr = runHr?.avg, maxHr = runHr?.max,
                         )
                     )
                     // Phase 5: queue the upload (only if Strava is connected and this isn't a test run).
@@ -412,6 +481,7 @@ class WorkoutService : Service() {
 
     private fun stopEverything() {
         starting = false
+        hr.release(HR_USER)
         ActiveSession.state.value = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -424,6 +494,7 @@ class WorkoutService : Service() {
         mediaSession?.release()
         wakeLock?.let { if (it.isHeld) it.release() }
         cues.shutdown()
+        hr.release(HR_USER)
         scope.cancel()
         super.onDestroy()
     }

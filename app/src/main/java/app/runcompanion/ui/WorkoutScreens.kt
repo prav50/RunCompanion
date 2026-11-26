@@ -40,7 +40,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.runcompanion.core.Planner
+import app.runcompanion.core.Target
 import app.runcompanion.core.Workout
+import app.runcompanion.service.HrLink
+import app.runcompanion.service.HrSensor
 import app.runcompanion.service.ActiveSession
 import app.runcompanion.service.WorkoutService
 import kotlinx.coroutines.delay
@@ -62,11 +65,17 @@ fun PreviewScreen(vm: AppViewModel, workoutId: Long) {
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.PreviewBody(vm: AppViewModel, w: Workout, testSpeed: Int, startCountdown: Boolean) {
     val context = LocalContext.current
+    val settingsHasStrap = vm.settings.state.collectAsState().value.hrAddress != null
     run {
         val plan = remember(w) { Planner.plan(w) }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(Planner.shortDuration(Planner.totalMs(w)), fontSize = 40.sp, fontWeight = FontWeight.Black, color = C.Run)
             if (w.notes.isNotBlank()) Text(w.notes, color = C.Dim, fontSize = 16.sp)
+            if (settingsHasStrap) {
+                KeepStrapConnected("preview") // connect now, so heart rate is ready at the start
+                val hr by remember { HrSensor.get(context) }.state.collectAsState()
+                Notice(strapStatusText(hr), color = if (hr.bpm != null) C.Run else C.WarmCool)
+            }
             if (testSpeed > 1) {
                 Notice("Test mode: this run plays at ${testSpeed}× and is marked as a test.", color = C.Test)
             }
@@ -87,6 +96,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.PreviewBody(vm: AppVi
                     Box(Modifier.width(6.dp).height(28.dp).background(segmentColor(p.segment.type)))
                     Spacer(Modifier.width(12.dp))
                     Text(p.segment.name, Modifier.weight(1f), fontSize = 19.sp, color = C.Text)
+                    (p.segment.target as? Target.HrZone)?.let { t ->
+                        Text("Z${t.zone}", color = zoneColor(t.zone), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
+                    }
                     if (p.repeatCount != null && p.repeatCount > 1) {
                         Text("${p.repeatNumber}/${p.repeatCount}", color = C.Dim, fontSize = 15.sp, modifier = Modifier.padding(end = 12.dp))
                     }
@@ -178,7 +190,32 @@ fun ActiveScreen(vm: AppViewModel) {
                 "Elapsed ${Planner.elapsedClock(st.activeMs)}   ·   Left ${Planner.clock(st.workoutRemainingMs)}",
                 color = C.Dim, fontSize = 18.sp, modifier = Modifier.padding(top = 6.dp),
             )
-            // Phase 2 adds a live heart-rate readout here.
+            if (a.hrLink != null) {
+                val target = (cur?.segment?.target as? Target.HrZone)?.zone
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    Text(
+                        "♥ ${a.hr ?: "--"}",
+                        color = if (a.hr != null) zoneColor(a.hrZone) else C.Dim,
+                        fontSize = 60.sp, fontWeight = FontWeight.Black,
+                    )
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(
+                            when {
+                                a.hr == null && a.hrLink == HrLink.CONNECTED -> "no reading"
+                                a.hr == null -> "strap not connected"
+                                a.hrZone == null -> "bpm"
+                                a.hrZone == 0 -> "below zone 1"
+                                else -> "Zone ${a.hrZone}"
+                            },
+                            color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        )
+                        target?.let { t ->
+                            val off = a.hr != null && a.hrZone != null && a.hrZone != t
+                            Text("Target zone $t", color = if (off) C.WarmCool else C.Dim, fontSize = 17.sp)
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BigButton(
