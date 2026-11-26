@@ -39,6 +39,8 @@ import app.runcompanion.core.Planner
 import app.runcompanion.core.SegmentType
 import app.runcompanion.data.LapEntity
 import app.runcompanion.data.RunEntity
+import app.runcompanion.data.fitFileName
+import app.runcompanion.sync.StravaApi
 import app.runcompanion.sync.StravaStatus
 import app.runcompanion.sync.StravaSync
 import java.io.File
@@ -47,12 +49,6 @@ import java.util.Date
 import java.util.Locale
 
 private val dateFmt = SimpleDateFormat("EEE d MMM yyyy, h:mm a", Locale.forLanguageTag("en-AU"))
-private val fileFmt = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US)
-
-private fun fitFileName(run: RunEntity): String {
-    val clean = run.workoutName.replace("×", "x").replace(Regex("[^A-Za-z0-9 ._-]"), "-").replace(' ', '_')
-    return "${fileFmt.format(Date(run.startTime))}_${clean}${if (run.isTest) "_TEST" else ""}.fit"
-}
 
 /** Run summary (spec section 7.5): totals and a table of segments, with FIT export. */
 @Composable
@@ -62,6 +58,7 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
     val laps by remember(runId) { vm.repo.runs.observeLaps(runId) }.collectAsState(initial = emptyList())
     var confirmDelete by remember { mutableStateOf(false) }
     val strava by vm.strava.account.collectAsState()
+    val fitSave by vm.fitSave.state.collectAsState()
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -122,7 +119,9 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
                     HorizontalDivider(color = C.PanelHi)
                 }
                 items(laps, key = { it.id }) { LapRow(it) }
-                item {
+                if (strava == null && !StravaApi.configured) item {
+                    ManualUploadPanel(r, fitSave.enabled, fitSave.whereLabel)
+                } else item {
                     StravaPanel(
                         run = r,
                         connected = strava != null,
@@ -135,10 +134,6 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
                         BigButton("Save FIT file…", { saver.launch(fitFileName(r)) }, Modifier.fillMaxWidth())
                         BigButton("Share FIT file…", { share(r) }, Modifier.fillMaxWidth(), color = C.PanelHi, textColor = C.Text)
-                        Text(
-                            "Manual fallback: save the FIT file, then strava.com → ＋ → Upload activity → File.",
-                            color = C.Dim, fontSize = 14.sp,
-                        )
                         TextButton(onClick = { confirmDelete = true }) { Text("Delete this run", color = C.Danger) }
                     }
                 }
@@ -158,6 +153,25 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
             title = { Text("Delete this run?") },
             text = { Text("This can't be undone.") },
+        )
+    }
+}
+
+/** How to get this run onto Strava or Garmin Connect by hand (the free route). */
+@Composable
+private fun ManualUploadPanel(run: RunEntity, autoSaveOn: Boolean, where: String) {
+    Panel {
+        Text("Upload to Strava or Garmin Connect", color = C.Dim, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        if (run.isTest) {
+            Text("Test run: no FIT file was saved automatically.", color = C.Dim, fontSize = 16.sp)
+        } else if (autoSaveOn) {
+            Text("FIT file saved to $where:", color = C.Text, fontSize = 16.sp)
+            Text(fitFileName(run), color = C.Run, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            "Strava: strava.com → ＋ → Upload activity → File, and pick the FIT file.\n" +
+                "Garmin Connect: connect.garmin.com → ＋ (or the cloud icon) → Import Data. If Garmin is linked to Strava, it goes on to Strava too.",
+            color = C.Dim, fontSize = 14.sp,
         )
     }
 }

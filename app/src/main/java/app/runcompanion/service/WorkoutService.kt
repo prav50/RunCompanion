@@ -22,6 +22,7 @@ import app.runcompanion.data.Repository
 import app.runcompanion.data.RunEntity
 import app.runcompanion.data.SampleEntity
 import app.runcompanion.data.SettingsStore
+import app.runcompanion.data.FitAutoSave
 import app.runcompanion.sync.StravaSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -394,6 +395,9 @@ class WorkoutService : Service() {
                     // Phase 5: queue the upload (only if Strava is connected and this isn't a test run).
                     runCatching { StravaSync.onRunFinished(this@WorkoutService, id) }
                         .onFailure { Log.w(TAG, "Couldn't queue Strava upload", it) }
+                    // Save a FIT file for uploading to Strava or Garmin Connect by hand.
+                    runCatching { FitAutoSave.get(this@WorkoutService).onRunFinished(repo, id) }
+                        .onFailure { Log.w(TAG, "Couldn't save FIT file", it) }
                 }
             }
             ActiveSession.finishedRunId.value = id

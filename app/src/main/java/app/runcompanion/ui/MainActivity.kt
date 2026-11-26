@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.runcompanion.core.Workout
 import app.runcompanion.core.WorkoutFormatException
 import app.runcompanion.data.LibraryBackup
+import app.runcompanion.data.FitAutoSave
 import app.runcompanion.data.Repository
 import app.runcompanion.data.SettingsStore
 import app.runcompanion.service.ActiveSession
@@ -53,6 +54,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val library = repo.library
     val backup = LibraryBackup.get(app)
     val strava = StravaStore.get(app)
+    val fitSave = FitAutoSave.get(app)
 
     /** Fresh install: ask whether to restore the library from a backup file or start with the starter workouts. */
     var firstRun by mutableStateOf(false)

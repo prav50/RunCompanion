@@ -24,7 +24,7 @@ android {
         minSdk = 36
         targetSdk = 36
         versionCode = 2
-        versionName = "0.2 (Strava sync + library backup)"
+        versionName = "0.2 (FIT auto-save + library backup)"
 
         buildConfigField("String", "STRAVA_CLIENT_ID", quoted(localProps.getProperty("strava.clientId", "")))
         buildConfigField("String", "STRAVA_CLIENT_SECRET", quoted(localProps.getProperty("strava.clientSecret", "")))

@@ -79,6 +79,15 @@ fun SettingsScreen(vm: AppViewModel) {
     }
     val backup by vm.backup.state.collectAsState()
     val strava by vm.strava.account.collectAsState()
+    val fitSave by vm.fitSave.state.collectAsState()
+    val chooseFitFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            vm.fitSave.setFolder(uri)
+        } catch (e: SecurityException) {
+            vm.toast("The app can't keep saving to that folder. Try another one.")
+        }
+    }
     var confirmRestore by remember { mutableStateOf<Uri?>(null) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var restoreError by remember { mutableStateOf<String?>(null) }
@@ -178,9 +187,10 @@ fun SettingsScreen(vm: AppViewModel) {
                             TextButton(onClick = { confirmDisconnect = true }) { Text("Disconnect Strava", color = C.Danger) }
                         }
                         !StravaApi.configured -> {
-                            Text("Not set up yet", color = C.Text, fontSize = 18.sp)
+                            Text("Automatic upload is off", color = C.Text, fontSize = 18.sp)
                             Text(
-                                "Add your Strava API keys to local.properties on the Mac and rebuild (README → Connect Strava).",
+                                "Strava now only gives API access to paid subscribers. Upload the saved FIT files by hand instead " +
+                                    "(see FIT files below). If you subscribe later, see README → Connect Strava.",
                                 color = C.Dim, fontSize = 14.sp,
                             )
                         }
@@ -192,6 +202,29 @@ fun SettingsScreen(vm: AppViewModel) {
                             }, Modifier.fillMaxWidth(), color = Color(0xFFFC4C02), textColor = Color.White)
                         }
                     }
+                }
+            }
+            item {
+                SectionTitle("FIT files")
+                Panel {
+                    ToggleRow(
+                        "Save a FIT file after every run", "Ready to upload to Strava or Garmin Connect. Test runs are skipped.",
+                        fitSave.enabled,
+                    ) { vm.fitSave.setEnabled(it) }
+                    if (fitSave.enabled) {
+                        Text("Saving to ${fitSave.whereLabel}", color = C.Text, fontSize = 16.sp)
+                        fitSave.lastSavedName?.let { Text("Last saved: $it", color = C.Dim, fontSize = 14.sp) }
+                        fitSave.error?.let { Text("⚠ $it", color = C.Danger, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { chooseFitFolder.launch(null) }) { Text("Choose folder…") }
+                            if (fitSave.folderUri != null) TextButton(onClick = { vm.fitSave.useDownloads() }) { Text("Use Downloads") }
+                        }
+                    }
+                    Text(
+                        "To upload: Strava → strava.com → ＋ → Upload activity → File. Garmin Connect → connect.garmin.com → " +
+                            "Import Data (passes on to Strava if the two are linked).",
+                        color = C.Dim, fontSize = 14.sp,
+                    )
                 }
             }
             item {

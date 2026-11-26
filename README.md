@@ -1,4 +1,4 @@
-# Run Companion: Phase 1 (MVP) + Phase 5 (Strava sync) + library backup
+# Run Companion: Phase 1 (MVP), FIT auto-save and library backup
 
 A personal Android app for the Galaxy S24 that guides time-based interval workouts with voice and
 vibration cues, so the phone can stay locked in a pouch. Built from the *Running Companion App —
@@ -25,11 +25,9 @@ Specification* (Phase 1).
 
 ## New in version 0.2
 
-- **Automatic Strava upload (Phase 5).** Connect once in Settings. Every finished run then uploads
-  as a FIT file (activity type Run, one lap per segment, workout name as the title, the plan in the
-  description). If there's no connection it waits and goes later, retrying by itself. Each run
-  shows its status on the summary (waiting / uploaded / failed) and in History. Test runs are never
-  uploaded. Runs recorded before you connected get an **Upload to Strava** button instead.
+- **A FIT file is saved after every run** (test runs excepted), in *Downloads › Run Companion* on
+  the phone, or another folder you choose in Settings → FIT files. Upload it to Strava or Garmin
+  Connect by hand (below). The run summary shows the file's name.
 - **Automatic library backup.** Settings → Library backup → *Choose backup file…* (pick a Google
   Drive folder). After every change to the library the whole library is saved there as
   `run-companion-workouts.json`, in the same format as the export. Settings shows when it last
@@ -37,10 +35,31 @@ Specification* (Phase 1).
   from that file.
 - Your existing workouts and run history are kept when you install this update.
 
-## Connect Strava (one-off, about 10 minutes)
+## Uploading runs to Strava or Garmin Connect
 
-The app talks to Strava through your own free Strava API app, so the keys stay on your Mac and
-your phone.
+Automatic upload to Strava needs a paid Strava subscription (Strava's API rules from June 2026), so
+runs go up by hand. It takes under a minute.
+
+**Strava**
+1. Get the FIT file onto the computer: in the run summary tap **Share FIT file…** and send it to
+   Google Drive, email or Quick Share. Or copy it from *Downloads › Run Companion* on the phone.
+2. On strava.com, click **＋** (top right) → **Upload activity** → **File**, and choose the FIT file.
+3. Check the title (the app's file name includes the workout name) and save.
+
+Strava's upload page is meant for a computer. On the phone it may only work in the browser with
+*Desktop site* turned on.
+
+**Garmin Connect** (if your Garmin account is linked to Strava, the run then goes on to Strava too)
+1. Get the FIT file onto the computer, as above.
+2. On connect.garmin.com, click **＋** or the cloud icon (top right) → **Import Data**, then drop
+   the FIT file in and click **Import Data**.
+3. If Garmin is linked to Strava, the run appears on Strava a few minutes later. Don't also upload
+   it to Strava directly, or you'll get a duplicate.
+
+## Connect Strava (only if you subscribe to Strava)
+
+The app's automatic Strava upload is built in but switched off, because Strava's API now needs a
+paid subscription. If you ever subscribe, this turns it on:
 
 1. On the Mac, go to <https://www.strava.com/settings/api> and create an app:
    - **Application name:** Run Companion (anything is fine)
@@ -100,16 +119,11 @@ Updates go the same way: open the project and press Run ▶.
 - [ ] The run appears in History, and the summary times are correct.
 - [ ] Use **Save FIT file…**, then upload it on strava.com (*＋ → Upload activity → File*).
 
-## Phase 5 test checklist (spec §11)
+## FIT file check
 
-- [ ] Connect Strava in Settings.
-- [ ] Turn test mode on and run a workout: the summary says it will never be uploaded.
-- [ ] Turn test mode off. Do a short real run (or start one and end it after a segment) and check it
-      appears on Strava with the workout name and one lap per segment.
-- [ ] Put the phone in flight mode, record a run, and check the summary says *Waiting to upload*.
-      Turn flight mode off: the run should reach Strava within a few minutes.
-- [ ] Open an older run (recorded before connecting) and tap **Upload to Strava**. If you'd already
-      uploaded it by hand, it shows *Already on Strava* instead of making a duplicate.
+- [ ] Do a short real run (test mode off). The summary shows the FIT file's name, and the file is in
+      *Downloads › Run Companion* (My Files → Downloads).
+- [ ] Upload it to Strava or Garmin Connect as above, and check one lap per segment.
 
 ## Library backup check
 
