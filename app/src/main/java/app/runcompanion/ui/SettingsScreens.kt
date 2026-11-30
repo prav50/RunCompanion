@@ -7,7 +7,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import app.runcompanion.BuildConfig
+import app.runcompanion.core.KmItem
+import app.runcompanion.core.KmMark
+import app.runcompanion.core.PaceAlert
+import app.runcompanion.core.Target
 import app.runcompanion.core.ZoneAlert
+import app.runcompanion.service.GpsSensor
+import androidx.compose.material3.Checkbox
 import app.runcompanion.service.HrSensor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -89,6 +95,12 @@ fun SettingsScreen(vm: AppViewModel) {
     val strava by vm.strava.account.collectAsState()
     val fitSave by vm.fitSave.state.collectAsState()
     val hrLive by remember { HrSensor.get(context) }.state.collectAsState()
+    var hasLocation by remember { mutableStateOf(GpsSensor.hasPermission(context)) }
+    LifecycleResumeEffect(Unit) {
+        hasLocation = GpsSensor.hasPermission(context)
+        onPauseOrDispose { }
+    }
+    val askLocation = rememberLocationPermissionRequest()
     if (s.hrAddress != null) KeepStrapConnected("settings")
     var maxHrText by remember { mutableStateOf(if (s.maxHr > 0) s.maxHr.toString() else "") }
     var zonesText by remember { mutableStateOf(s.customZones) }
@@ -139,12 +151,18 @@ fun SettingsScreen(vm: AppViewModel) {
             item {
                 SectionTitle("Cues")
                 Panel {
-                    ToggleRow("Spoken 3-2-1 at start", checked = s.startCountdown) { v -> vm.settings.update { it.copy(startCountdown = v) } }
-                    ToggleRow("5-second countdown before each change", "\"5 seconds\", then beeps at 3-2-1", s.countdownBeforeChange) { v ->
+                    ToggleRow("Voice", "Spoken cues", s.voiceOn) { v -> vm.settings.update { it.copy(voiceOn = v) } }
+                    ToggleRow("Beeps", "The countdown beeps before each change", s.beepsOn) { v -> vm.settings.update { it.copy(beepsOn = v) } }
+                    ToggleRow("Vibration", checked = s.vibration) { v -> vm.settings.update { it.copy(vibration = v) } }
+                    if (s.allCuesOff) Text("All three are off: runs will give no cues at all.", color = C.Danger, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("These are also on the Preview screen before Start.", color = C.Dim, fontSize = 14.sp)
+                    androidx.compose.material3.HorizontalDivider(color = C.PanelHi)
+                    ToggleRow("3-2-1 at start", "Spoken, or beeped with Voice off", s.startCountdown) { v -> vm.settings.update { it.copy(startCountdown = v) } }
+                    ToggleRow("Countdown before each change", "Beeps at 5-4-3-2 seconds left, then a longer one at 1", s.countdownBeforeChange) { v ->
                         vm.settings.update { it.copy(countdownBeforeChange = v) }
                     }
                     ToggleRow("Halfway call", "In segments of 4 minutes or more", s.halfway) { v -> vm.settings.update { it.copy(halfway = v) } }
-                    ToggleRow("Periodic status", "Elapsed time and time left", s.periodicStatus) { v -> vm.settings.update { it.copy(periodicStatus = v) } }
+                    ToggleRow("Periodic status", "Elapsed time, distance, time left and heart rate", s.periodicStatus) { v -> vm.settings.update { it.copy(periodicStatus = v) } }
                     if (s.periodicStatus) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Every", color = C.Text)
@@ -154,12 +172,34 @@ fun SettingsScreen(vm: AppViewModel) {
                             }
                         }
                     }
-                    ToggleRow("Vibration", checked = s.vibration) { v -> vm.settings.update { it.copy(vibration = v) } }
                     Text("With no earphones connected:", color = C.Text, fontSize = 16.sp)
                     NoEarphones.entries.forEach { n ->
                         RadioRow(n.label, s.noEarphones == n) { vm.settings.update { it.copy(noEarphones = n) } }
                     }
                     BigButton("Test cues", { vm.go(Screen.TestCues) }, Modifier.fillMaxWidth(), color = C.PanelHi, textColor = C.Text)
+                }
+            }
+            item {
+                SectionTitle("GPS")
+                Panel {
+                    ToggleRow("Record GPS", "Distance, pace and route. Also on the Preview screen.", s.gps) { v -> vm.settings.update { it.copy(gps = v) } }
+                    if (s.gps) {
+                        if (!hasLocation) {
+                            Text("⚠ Location isn't allowed, so runs won't have GPS.", color = C.Danger, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = askLocation) { Text("Allow location") }
+                        } else {
+                            Text("✓ Location allowed (while the app is in use, which covers runs)", color = C.Run, fontSize = 15.sp)
+                        }
+                        if (s.testSpeed > 1) Text("Test mode is on: distance is simulated at 6:00/km.", color = C.Test, fontSize = 14.sp)
+                        ToggleRow(
+                            "Pace alerts", "For segments with a pace target: after 20 s outside it, at most every 90 s",
+                            s.paceAlerts,
+                        ) { v -> vm.settings.update { it.copy(paceAlerts = v) } }
+                        ToggleRow("Kilometre readout", "A short spoken readout at each kilometre", s.kmReadout) { v ->
+                            vm.settings.update { it.copy(kmReadout = v) }
+                        }
+                        if (s.kmReadout) KmItemsEditor(s.kmItemList()) { list -> vm.settings.update { it.copy(kmItems = KmItem.format(list)) } }
+                    }
                 }
             }
             item {
@@ -395,13 +435,18 @@ fun TestCuesScreen(vm: AppViewModel) {
     val warm = PlannedSegment(0, Segment(SegmentType.WARMUP, durationMs = 600_000))
 
     val lines: List<Triple<String, String, Buzz?>> = listOf(
-        Triple("Workout start", Speech.start("5K plan — 3 × 10/1", warm), Buzz.START),
+        Triple("Workout start", Speech.start(warm), Buzz.START),
         Triple("Change to run", Speech.segment(run), Buzz.RUN),
         Triple("Change to walk", Speech.segment(walk), Buzz.EASE),
-        Triple("Countdown", Speech.countdown(5), Buzz.TICK),
         Triple("Halfway", Speech.halfway(300_000), null),
-        Triple("Periodic status", Speech.status(20 * 60_000L, 28 * 60_000L), null),
-        Triple("Workout complete", Speech.complete(34 * 60_000L), Buzz.COMPLETE),
+        Triple("Periodic status", Speech.status(20 * 60_000L, 28 * 60_000L, 3_440.0, 152), null),
+        Triple("Last segment done (keeps recording)", Speech.COMPLETE, Buzz.COMPLETE),
+        Triple("Stop pressed", Speech.stopped(41 * 60_000L, 6_240.0), Buzz.ALERT),
+        Triple("Free run start", Speech.FREE_RUN_STARTED, Buzz.START),
+        Triple("Kilometre readout", Speech.kmReadout(vm.settings.current.kmItemList().ifEmpty { KmItem.DEFAULT }, KmMark(2, 342, 148), 152,
+            Speech.segmentLeft(run, 3 * 60_000L, null), 12 * 60_000L) ?: "", null),
+        Triple("Pace alert", Speech.paceAlert(PaceAlert(342, Target.PaceRange(300, 330), tooSlow = true)), Buzz.ALERT),
+        Triple("No GPS yet at the start", Speech.GPS_WAITING, null),
         Triple("Heart rate (periodic status)", Speech.heartRate(152, 3), null),
         Triple("Outside target zone", Speech.zoneAlert(ZoneAlert(168, 3, above = true)), Buzz.ALERT),
         Triple("Strap disconnected", Speech.STRAP_LOST, Buzz.ALERT),
@@ -425,7 +470,7 @@ fun TestCuesScreen(vm: AppViewModel) {
                                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = C.Text)
                                 Text("\"$text\"", fontSize = 15.sp, color = C.Dim)
                             }
-                            TextButton(onClick = { cues.speak(text, interrupt = true); buzz?.let(cues::buzz) }) { Text("▶ Play", fontSize = 18.sp) }
+                            TextButton(onClick = { cues.speak(text, interrupt = true, force = true); buzz?.let(cues::buzz) }) { Text("▶ Play", fontSize = 18.sp) }
                         }
                     }
                 }
@@ -433,10 +478,15 @@ fun TestCuesScreen(vm: AppViewModel) {
             item {
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Countdown beeps 3-2-1", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = C.Text)
+                        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                            Text("Countdown beeps", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = C.Text)
+                            Text("5-4-3-2, then a longer beep at 1" + if (!vm.settings.current.beepsOn) " (Beeps is off)" else "", fontSize = 15.sp, color = C.Dim)
+                        }
                         TextButton(onClick = {
                             vm.launch {
-                                for (n in 3 downTo 1) { cues.beep(n); cues.buzz(Buzz.TICK); kotlinx.coroutines.delay(1000) }
+                                for (n in 5 downTo 1) { cues.beep(n); cues.buzz(Buzz.TICK); kotlinx.coroutines.delay(1000) }
+                                cues.speak(Speech.segment(run), interrupt = true, force = true)
+                                cues.buzz(Buzz.RUN)
                             }
                         }) { Text("▶ Play", fontSize = 18.sp) }
                     }
@@ -455,4 +505,31 @@ fun TestCuesScreen(vm: AppViewModel) {
             }
         }
     }
+}
+
+/** Tick what the kilometre readout says and put it in order (spec, Phase 6). */
+@Composable
+private fun KmItemsEditor(selected: List<KmItem>, onChange: (List<KmItem>) -> Unit) {
+    Text("What it says, in this order:", color = C.Text, fontSize = 16.sp)
+    // Ticked items first, in their order, then the rest.
+    val order = selected + KmItem.entries.filter { it !in selected }
+    order.forEach { item ->
+        val on = item in selected
+        val i = selected.indexOf(item)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = on, onCheckedChange = { v -> onChange(if (v) selected + item else selected - item) })
+            Text(item.label, Modifier.weight(1f), color = if (on) C.Text else C.Dim, fontSize = 16.sp)
+            if (on) {
+                TextButton(onClick = { if (i > 0) onChange(selected.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = i > 0) {
+                    Text("↑", fontSize = 20.sp)
+                }
+                TextButton(onClick = { if (i < selected.lastIndex) onChange(selected.toMutableList().apply { add(i + 1, removeAt(i)) }) },
+                    enabled = i < selected.lastIndex) {
+                    Text("↓", fontSize = 20.sp)
+                }
+            }
+        }
+    }
+    val example = Speech.kmReadout(selected, KmMark(2, 342, 148), 152, "Run, 3 minutes left, 2 of 6", 12 * 60_000L)
+    Text(example?.let { "e.g. \"$it\"" } ?: "Nothing ticked: the readout says nothing.", color = C.Dim, fontSize = 14.sp)
 }

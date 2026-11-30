@@ -38,6 +38,7 @@ import app.runcompanion.core.WorkoutCodec
 import app.runcompanion.core.WorkoutFormatException
 import app.runcompanion.data.LibraryBackup
 import app.runcompanion.service.ActiveSession
+import app.runcompanion.service.WorkoutService
 
 @Composable
 fun LibraryScreen(vm: AppViewModel) {
@@ -129,6 +130,19 @@ fun LibraryScreen(vm: AppViewModel) {
                     vm.go(Screen.Settings)
                 }
             }
+            // Free run (28 Nov): no workout, just record until Stop.
+            item {
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Free run", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text)
+                            Text("No workout: just run, and press Stop when you're done", fontSize = 15.sp, color = C.Dim)
+                        }
+                    }
+                    BigButton("Start", { vm.go(Screen.Preview(WorkoutService.FREE_RUN_ID)) }, Modifier.fillMaxWidth().padding(top = 4.dp),
+                        color = C.Easy)
+                }
+            }
             items(workouts, key = { it.id }) { w ->
                 WorkoutRow(
                     w,
@@ -201,7 +215,7 @@ private fun WorkoutRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(w.name, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text)
-                Text(Planner.shortDuration(Planner.totalMs(w)), fontSize = 18.sp, color = C.Run, fontWeight = FontWeight.Bold)
+                Text(Planner.totalLabel(w), fontSize = 18.sp, color = C.Run, fontWeight = FontWeight.Bold)
             }
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", fontSize = 24.sp, color = C.Dim) }

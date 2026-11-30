@@ -4,8 +4,9 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.ToneGenerator
+import android.media.AudioTrack
 import android.os.Bundle
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -18,6 +19,9 @@ import app.runcompanion.data.NoEarphones
 import app.runcompanion.data.Voice
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.min
+import kotlin.math.sin
 
 /** Vibration patterns (spec section 6). Pulses are 300 ms or longer so they can be felt through a pouch. */
 enum class Buzz(val label: String, val timings: LongArray, val amplitudes: IntArray) {
@@ -29,9 +33,47 @@ enum class Buzz(val label: String, val timings: LongArray, val amplitudes: IntAr
     COMPLETE("Workout complete: two long buzzes", longArrayOf(0, 900, 300, 900), intArrayOf(0, 255, 0, 255)),
 }
 
+/** A short sine-wave beep, generated once and replayed. Static mode keeps the timing tight. */
+private class Beep(attributes: AudioAttributes, freqHz: Double, ms: Int) {
+    private val rate = 44_100
+    private val frames = rate * ms / 1000
+    private val track: AudioTrack
+
+    init {
+        val ramp = rate * 0.006 // 6 ms fade in and out, so it doesn't click
+        val pcm = ShortArray(frames) { i ->
+            val env = min(1.0, min(i, frames - i) / ramp)
+            (sin(2 * PI * freqHz * i / rate) * env * 0.7 * Short.MAX_VALUE).toInt().toShort()
+        }
+        track = AudioTrack.Builder()
+            .setAudioAttributes(attributes)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(frames * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        track.write(pcm, 0, frames)
+    }
+
+    fun play() {
+        runCatching {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+            track.reloadStaticData()
+            track.play()
+        }
+    }
+
+    fun release() = runCatching { track.release() }
+}
+
 /**
- * Plays every cue: text-to-speech, countdown beeps and vibration.
- * Other audio (if any) is ducked while a cue plays and restored afterwards.
+ * Plays every cue: text-to-speech, beeps and vibration, each behind its own switch
+ * (Voice, Beeps, Vibration). Other audio (if any) is ducked while a cue plays and restored afterwards.
  */
 class CuePlayer(context: Context, private val settings: () -> AppSettings) : TextToSpeech.OnInitListener {
 
@@ -53,7 +95,8 @@ class CuePlayer(context: Context, private val settings: () -> AppSettings) : Tex
     private var appliedVoice: Voice? = null
     private val pendingUntilReady = ArrayList<String>()
     private val inFlight = AtomicInteger(0)
-    private var tone: ToneGenerator? = null
+    private var shortBeep: Beep? = null
+    private var longBeep: Beep? = null
     private var nextId = 0
 
     override fun onInit(status: Int) {
@@ -105,8 +148,12 @@ class CuePlayer(context: Context, private val settings: () -> AppSettings) : Tex
 
     private fun audioAllowed(): Boolean = earphonesConnected() || settings().noEarphones == NoEarphones.SPEAKER
 
-    /** Speak [text]. With [interrupt], anything still queued is dropped first (used at segment changes). */
-    fun speak(text: String, interrupt: Boolean = false) {
+    /**
+     * Speak [text]. With [interrupt], anything still queued is dropped first (used at segment changes).
+     * Nothing is said when the Voice switch is off, unless [force] (for things asked for on demand).
+     */
+    fun speak(text: String, interrupt: Boolean = false, force: Boolean = false) {
+        if (!force && !settings().voiceOn) return
         if (!ready) { pendingUntilReady += text; return }
         if (!audioAllowed()) return
         applyVoice()
@@ -120,11 +167,15 @@ class CuePlayer(context: Context, private val settings: () -> AppSettings) : Tex
         if (result != TextToSpeech.SUCCESS) finished()
     }
 
-    /** Countdown beep: short for 3 and 2, longer and higher for 1. */
+    /** Countdown beep (spec section 6): short at 5-4-3-2 seconds left, about half a second at 1. */
     fun beep(n: Int) {
-        if (!audioAllowed()) return
-        val t = tone ?: runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull()?.also { tone = it } ?: return
-        if (n <= 1) t.startTone(ToneGenerator.TONE_PROP_BEEP2, 350) else t.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+        if (!settings().beepsOn || !audioAllowed()) return
+        val b = if (n <= 1) {
+            longBeep ?: runCatching { Beep(speechAttributes, 880.0, 500) }.getOrNull()?.also { longBeep = it }
+        } else {
+            shortBeep ?: runCatching { Beep(speechAttributes, 880.0, 140) }.getOrNull()?.also { shortBeep = it }
+        }
+        b?.play()
     }
 
     fun buzz(b: Buzz) {
@@ -143,7 +194,8 @@ class CuePlayer(context: Context, private val settings: () -> AppSettings) : Tex
     fun shutdown() {
         tts.stop()
         tts.shutdown()
-        tone?.release()
+        shortBeep?.release()
+        longBeep?.release()
         audio.abandonAudioFocusRequest(focusRequest)
     }
 }

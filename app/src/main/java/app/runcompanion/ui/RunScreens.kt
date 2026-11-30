@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import app.runcompanion.core.PlannedSegment
 import app.runcompanion.core.Planner
 import app.runcompanion.core.SegmentType
+import app.runcompanion.core.WorkoutCodec
 import app.runcompanion.data.LapEntity
 import app.runcompanion.data.RunEntity
 import app.runcompanion.data.fitFileName
@@ -50,7 +53,7 @@ import java.util.Locale
 
 private val dateFmt = SimpleDateFormat("EEE d MMM yyyy, h:mm a", Locale.forLanguageTag("en-AU"))
 
-/** Run summary (spec section 7.5): totals and a table of segments, with FIT export. */
+/** Run summary (spec section 7.5): totals, the route (Phase 6) and a table of segments, with FIT export. */
 @Composable
 fun SummaryScreen(vm: AppViewModel, runId: Long) {
     val context = LocalContext.current
@@ -59,6 +62,10 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
     var confirmDelete by remember { mutableStateOf(false) }
     val strava by vm.strava.account.collectAsState()
     val fitSave by vm.fitSave.state.collectAsState()
+    var route by remember(runId) { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
+    LaunchedEffect(runId) {
+        route = vm.repo.runs.samples(runId).mapNotNull { s -> s.latitude?.let { lat -> s.longitude?.let { lon -> lat to lon } } }
+    }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -87,24 +94,33 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
         if (r == null) {
             Text("Nothing was recorded for this run.", color = C.Dim, fontSize = 18.sp, modifier = Modifier.padding(16.dp))
         } else {
+            // The workout as it was run, for the planned distance of distance segments.
+            val plan = remember(r.workoutStepsJson) {
+                runCatching { Planner.plan(WorkoutCodec.parseStepsJson(r.workoutStepsJson)) }.getOrDefault(emptyList())
+            }
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Text(r.workoutName, fontSize = 30.sp, fontWeight = FontWeight.Black, color = C.Text)
                     Text(dateFmt.format(Date(r.startTime)), color = C.Dim, fontSize = 16.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        Badge(if (r.completed) "Completed" else "Ended early", if (r.completed) C.Run else C.WarmCool)
+                        if (plan.isNotEmpty()) Badge(if (r.completed) "Completed" else "Ended early", if (r.completed) C.Run else C.WarmCool)
                         if (r.isTest) Badge("Test ${r.testSpeed}× — not uploaded", C.Test)
                     }
                 }
                 item {
                     Panel {
+                        r.distanceM?.let { d ->
+                            Row {
+                                Stat("Distance", Planner.km(d), Modifier.weight(1f))
+                                Stat("Avg pace", Planner.pace(Planner.paceSecPerKm(r.timerMs, d)) + " /km", Modifier.weight(1f))
+                            }
+                        }
                         Row {
                             Stat("Total time", Planner.elapsedClock(r.elapsedMs), Modifier.weight(1f))
                             Stat("Moving time", Planner.elapsedClock(r.timerMs), Modifier.weight(1f))
                         }
                         Row {
                             Stat("Segments", "${laps.size}", Modifier.weight(1f))
-                            // Phase 6 adds distance and pace.
                             Stat("Paused", Planner.elapsedClock((r.elapsedMs - r.timerMs).coerceAtLeast(0)), Modifier.weight(1f))
                         }
                         if (r.avgHr != null) Row {
@@ -112,6 +128,15 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
                             Stat("Max heart rate", "${r.maxHr ?: "—"}", Modifier.weight(1f))
                         }
                     }
+                }
+                if (route.size >= 2) item {
+                    Panel {
+                        Text("Route", color = C.Dim, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        RouteShape(route)
+                        Text("Green: start · red: finish. Strava and Garmin Connect show it on a map.", color = C.Dim, fontSize = 13.sp)
+                    }
+                } else if (r.distanceM != null && !r.isTest) item {
+                    Text("No GPS positions were recorded for this run.", color = C.Dim, fontSize = 14.sp)
                 }
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
@@ -122,7 +147,7 @@ fun SummaryScreen(vm: AppViewModel, runId: Long) {
                     }
                     HorizontalDivider(color = C.PanelHi)
                 }
-                items(laps, key = { it.id }) { LapRow(it) }
+                items(laps, key = { it.id }) { LapRow(it, plan.getOrNull(it.segmentIndex)) }
                 if (strava == null && !StravaApi.configured) item {
                     ManualUploadPanel(r, fitSave.enabled, fitSave.whereLabel)
                 } else item {
@@ -219,7 +244,7 @@ private fun StravaPanel(run: RunEntity, connected: Boolean, onUpload: () -> Unit
 }
 
 @Composable
-private fun LapRow(l: LapEntity) {
+private fun LapRow(l: LapEntity, planned: PlannedSegment?) {
     val type = runCatching { SegmentType.fromJson(l.segmentType) }.getOrDefault(SegmentType.RUN)
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${l.lapIndex + 1}", Modifier.width(32.dp), color = C.Dim, fontSize = 16.sp)
@@ -228,11 +253,19 @@ private fun LapRow(l: LapEntity) {
             val extra = listOfNotNull(
                 if (l.repeatCount != null && l.repeatCount > 1) "repeat ${l.repeatNumber}/${l.repeatCount}" else null,
                 if (l.skipped) "skipped" else null,
+                l.distanceM?.takeIf { it > 0 }?.let { d ->
+                    Planner.km(d) + (l.avgPaceSecPerKm?.let { " · ${Planner.pace(it.toInt())} /km" } ?: "")
+                },
                 l.avgHr?.let { "♥ avg $it, max ${l.maxHr}" },
             )
             if (extra.isNotEmpty()) Text(extra.joinToString(" · "), color = C.Dim, fontSize = 13.sp)
         }
-        Text(Planner.elapsedClock(l.plannedMs), Modifier.width(72.dp), color = C.Dim, fontSize = 16.sp, textAlign = TextAlign.End)
+        val plannedText = when {
+            planned?.distanceM != null -> Planner.shortDistance(planned.distanceM!!)
+            l.plannedMs > 0 -> Planner.elapsedClock(l.plannedMs)
+            else -> "—" // the time after the workout, or a free run
+        }
+        Text(plannedText, Modifier.width(72.dp), color = C.Dim, fontSize = 16.sp, textAlign = TextAlign.End)
         Text(Planner.elapsedClock(l.activeMs), Modifier.width(80.dp), color = C.Text, fontSize = 18.sp, textAlign = TextAlign.End, fontWeight = FontWeight.Bold)
     }
 }
@@ -274,6 +307,7 @@ fun HistoryScreen(vm: AppViewModel) {
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(Planner.elapsedClock(r.timerMs), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = C.Text)
+                            r.distanceM?.takeIf { it > 0 }?.let { Text(Planner.km(it), fontSize = 15.sp, color = C.Run) }
                             when {
                                 r.isTest -> Text("TEST", color = C.Test, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 !r.completed -> Text("ended early", color = C.WarmCool, fontSize = 13.sp)

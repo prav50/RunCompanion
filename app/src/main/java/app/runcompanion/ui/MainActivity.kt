@@ -117,8 +117,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleStravaRedirect(intent)
-        // Notifications show the workout on the lock screen; physical activity backs the workout service.
-        permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACTIVITY_RECOGNITION))
+        // Notifications show the workout on the lock screen; physical activity backs the workout service;
+        // location is for GPS during runs (Phase 6). Android only asks for ones not yet decided.
+        permissions.launch(
+            arrayOf(
+                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACTIVITY_RECOGNITION,
+                Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+            )
+        )
         resumeInterruptedWorkout(this)
         setContent { RunCompanionTheme { App() } }
     }

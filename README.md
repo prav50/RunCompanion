@@ -1,8 +1,54 @@
-# Run Companion: Phase 1 (MVP), Phase 2 (heart rate), FIT auto-save and library backup
+# Run Companion: MVP, heart rate (Phase 2), GPS (Phase 6), free run, FIT auto-save and library backup
 
-A personal Android app for the Galaxy S24 that guides time-based interval workouts with voice and
+A personal Android app for the Galaxy S24 that guides interval workouts with voice, beep and
 vibration cues, so the phone can stay locked in a pouch. Built from the *Running Companion App —
-Specification* (Phase 1).
+Specification*.
+
+## New in version 0.4: the 28 Nov changes and GPS (Phase 6)
+
+**Changes from the test runs (28 Nov)**
+
+- **Shorter cues**: segment name, length, then position, e.g. "Run, 4 minutes, 1 of 3". No
+  "Repeat" or "Starting", and the workout name isn't read out. The start is just the first
+  segment, e.g. "Walk, 5 minutes."
+- **New countdown before each change**: no spoken "5 seconds". Instead, four short beeps at 5-4-3-2
+  seconds left, then a slightly longer beep (about half a second) at 1, then the new segment's cue.
+- **Three cue switches: Voice, Beeps and Vibration**, each on or off on its own. They're in
+  Settings → Cues and on the Preview screen, and the choice is remembered. With all three off,
+  Preview warns that the run will give no cues.
+- **No automatic end**: when the last segment finishes you hear "Run complete" (two long buzzes),
+  but the clock and recording carry on as one extra lap ("After workout") until you press **Stop**.
+  The run and its FIT file are saved only then. *End* is now called *Stop*, here and on the
+  lock screen.
+- **Free run** at the top of the workout list: press Start and just run, with no segments. It records
+  time, heart rate and distance until Stop, and shows in History as "Free run".
+
+**GPS (Phase 6)**
+
+- **Distance, pace and route**, recorded every second from the phone's GPS (no Google services
+  needed). The workout screen shows distance and current pace (smoothed over 30 s); the summary
+  shows distance, average pace, each segment's distance and pace, and the route's shape. The FIT
+  file carries position, distance and speed, so Strava and Garmin Connect show the route on a map.
+- **GPS switch** in Settings → GPS and on Preview. Preview starts the GPS early and shows whether
+  it's ready ("GPS ready (±4 m)"). If there's no fix when you start, you hear "Waiting for GPS",
+  then "GPS found" when there is.
+- **Distance segments**: in the editor, set a segment to *Ends after: Distance (GPS)*, e.g. 400 m.
+  The cue says "Run, 400 metres, 2 of 6", and the screen counts down the metres left.
+- **Pace targets**: in the editor, *Target ▾ → Pace range*, e.g. 4:30 to 5:00 min/km. After 30 s
+  in the segment, if your pace stays outside the range for 20 s you hear "Pace 5 42, too slow"
+  (at most every 90 s). You can turn these off in Settings → GPS.
+- **Kilometre readout** (off by default; Settings → GPS, or *Km readout* on Preview): at each
+  kilometre, e.g. "2 kay. 152. Run, 3 minutes left, 2 of 6." In a free run: "2 kay. 152." Tick what
+  it says and put it in order in Settings: distance, heart rate, current segment, pace for the last
+  kilometre, average heart rate for the last kilometre, total time. It waits rather than clash with a
+  countdown or a segment change, and follows the Voice switch.
+- **Periodic status** (if on) now includes distance: "20 minutes, 3.4 kilometres, 28 minutes to go,
+  heart rate 152."
+- **Test mode** has no real GPS, so it simulates running at 6:00/km. That lets you check distance
+  segments and the kilometre readout at 10× or 30×.
+
+**After installing 0.4**, allow **Location** when asked (choose *Precise* and *While using the app*).
+If you said no, Settings → GPS has an *Allow location* button.
 
 ## What's in this build
 
@@ -10,14 +56,14 @@ Specification* (Phase 1).
   35 min continuous). You can create, edit, duplicate, delete and reorder workouts, and import or
   export the library as one JSON file (⋯ menu on the Workouts screen).
 - **Guided workouts** that keep running with the screen off and the phone locked. They include a
-  spoken 3-2-1 start, a voice cue and a distinct vibration at every change, a "5 seconds" warning
-  with 3-2-1 beeps, and optional halfway and periodic status calls.
-- **Controls**: pause, resume, skip and end, from the app or from the lock-screen notification. The
+  3-2-1 start, a voice cue and a distinct vibration at every change, countdown beeps before each
+  change, and optional halfway and periodic status calls.
+- **Controls**: pause, resume, skip and stop, from the app or from the lock-screen notification. The
   active screen has a touch lock: press and hold for 1.5 s to unlock.
 - **Crash recovery**: the workout state is saved every few seconds. If Android kills the app, the
   workout carries on where it was.
-- **Recording**: start and finish times, one lap per segment, and a sample every second. The
-  heart-rate and GPS fields are already there, empty until Phases 2 and 6.
+- **Recording**: start and finish times, one lap per segment, and a sample every second with heart
+  rate and GPS position.
 - **History and run summaries**, with **FIT export** (save or share) for uploading to Strava by hand.
 - **Test cues** screen to try every voice line and vibration pattern before a run.
 - **Test mode** (Settings → Developer): plays workouts at 10× or 30× speed. Test runs are marked
@@ -163,6 +209,27 @@ Updates go the same way: open the project and press Run ▶.
 - [ ] After the run, the summary shows average and max heart rate, and each segment shows its own.
 - [ ] Upload the FIT file: Strava or Garmin Connect shows the heart-rate graph.
 
+## Version 0.4 test checklist (28 Nov changes and GPS)
+
+At home, in test mode (Settings → Developer → 10×):
+- [ ] Run "10/1 × 3": every cue is brief ("Run, 10 minutes, 1 of 3"), each change has five beeps
+      (the last one longer) and no spoken "5 seconds".
+- [ ] At the end you hear "Run complete" but the screen says RUN COMPLETE and keeps counting. Press
+      Stop: the summary has an extra "After workout" lap and the run shows as completed.
+- [ ] On Preview, turn Voice off: only beeps and buzzes. Turn all three off: Preview warns you.
+- [ ] Start a **Free run**, let it go a minute (shows distance at 10×), press Stop: History shows
+      "Free run".
+- [ ] Make a workout with a 400 m segment and a pace target: the screen counts down metres, and the
+      segment ends on its own.
+
+Outside, test mode off:
+- [ ] Open Preview and wait for "GPS ready". Do a free run or a workout with the phone locked in the
+      pouch: distance and pace look right when you check afterwards.
+- [ ] Turn on the kilometre readout and check you hear it at each kilometre.
+- [ ] Spec check: distance within about 2% of a watch on the same route (no Fenix now, so a known
+      route or a parkrun course will do).
+- [ ] Upload the FIT file to Strava: the route shows on the map, with distance and pace.
+
 ## FIT file check
 
 - [ ] Do a short real run (test mode off). The summary shows the FIT file's name, and the file is in
@@ -180,17 +247,19 @@ Updates go the same way: open the project and press Run ▶.
 ```
 app/src/main/java/app/runcompanion/
   core/      Pure Kotlin, no Android: model, JSON, workout file format, planner,
-             spoken phrases, the workout engine ("brain"), FIT encoder
+             spoken phrases, the workout engine ("brain"), FIT encoder,
+             GPS maths (distance, pace, kilometre marks, pace alerts)
   data/      Room database (workouts, runs, laps, samples), repository, settings,
              automatic library backup
   sync/      Strava: sign-in, token refresh, FIT upload (WorkManager job that
              waits for a connection and retries)
   service/   Foreground workout service, voice/beep/vibration player,
-             lock-screen notification, crash-recovery store
+             lock-screen notification, crash-recovery store, heart-rate strap, GPS
   ui/        Compose screens: library, editor, preview, active workout,
              summary, history, settings, test cues
-app/src/test/  Unit tests for the core (engine timing, pause/skip/end,
-               crash recovery, file format, phrases, FIT file)
+app/src/test/  Unit tests for the core (engine timing, pause/skip/stop, free run,
+               distance segments, crash recovery, file format, phrases, GPS
+               distance and pace, kilometre readout, FIT file with GPS)
 ```
 
 The engine emits events (segment started, countdown, lap completed, finished…). Voice, vibration,
@@ -204,6 +273,16 @@ without changing the engine.
   laps and session correct).
 - **Pause events aren't written to the FIT file yet.** Paused time shows as a gap in the records.
   The moving time in the session is correct.
+- **The route on the summary is a line, not a map**, so it works offline and needs no map
+  library or API key. Strava and Garmin Connect show it on a proper map.
+- **Distance segments have no countdown beeps**, since the time left depends on your speed. The
+  screen counts down the metres instead.
+- **GPS filtering**: readings less accurate than 20 m are ignored, as are jumps faster than 36 km/h.
+  Distance only moves on once you've gone 4 m, so GPS wander while standing still doesn't add up.
+  Ground covered while paused isn't counted.
+- **If Android restarts the app mid-run from the background**, it may not allow GPS again until you
+  open the app. The run carries on, and distance resumes once GPS is back.
+- **Kilometre readout order** is set with ↑/↓ buttons rather than dragging.
 - **At 30× test speed**, a voice line can be cut short by the next change, because a 1-minute walk
   lasts 2 seconds. Use 10× to hear every line in full.
 
@@ -221,5 +300,7 @@ without changing the engine.
 
 - `type` is one of warmup, run, recover, cooldown or rest.
 - `label` is the spoken name (for example "Walk").
-- `value` is "m:ss" or "h:mm:ss".
+- `endsBy` is `time` (the default) or `distance`.
+- `value` is "m:ss" or "h:mm:ss" for time, or metres for distance (e.g. `400`, or `"1.5 km"`).
+- `target` is optional: `{ "hrZone": 3 }` or `{ "pace": "4:30-5:00" }` (min:sec per km).
 - `cue` is optional custom text, spoken instead of the default cue.

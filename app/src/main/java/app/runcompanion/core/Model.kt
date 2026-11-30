@@ -2,7 +2,7 @@ package app.runcompanion.core
 
 /*
  * Workout data model (spec section 5). Pure Kotlin, no Android imports, so it can be unit-tested
- * on any JVM. Fields used only by later phases (lap press, distance, targets) are already here.
+ * on any JVM. Segments end by time, or by distance once GPS is on (Phase 6).
  */
 
 class WorkoutFormatException(message: String) : Exception(message)
@@ -34,7 +34,7 @@ enum class EndsBy(val json: String) {
     companion object {
         fun fromJson(s: String): EndsBy =
             entries.firstOrNull { it.json.equals(s, ignoreCase = true) }
-                ?: throw WorkoutFormatException("Unknown endsBy \"$s\" (use time)")
+                ?: throw WorkoutFormatException("Unknown endsBy \"$s\" (use time or distance)")
     }
 }
 
@@ -51,7 +51,7 @@ data class Segment(
     val endsBy: EndsBy = EndsBy.TIME,
     /** Duration for time-based segments, in milliseconds. */
     val durationMs: Long = 0,
-    /** Distance for distance-based segments (Phase 6). */
+    /** Distance in metres for distance-based segments (Phase 6). */
     val distanceM: Int? = null,
     val target: Target? = null,
     /** Optional custom text spoken at the start of this segment instead of the default cue. */
@@ -59,6 +59,8 @@ data class Segment(
 ) : Step {
     /** The name used on screen and in voice cues: the label if set (e.g. "Walk"), otherwise the type. */
     val name: String get() = label?.takeIf { it.isNotBlank() } ?: type.display
+
+    val isDistance: Boolean get() = endsBy == EndsBy.DISTANCE
 }
 
 data class RepeatBlock(

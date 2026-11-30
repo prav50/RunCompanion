@@ -18,7 +18,13 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
-    <!-- Phase 6 adds location. -->
+    <!-- Phase 6: GPS. The workout service also runs as a location service, so GPS keeps working
+         with the screen off. Location is only used during a run and never leaves the phone
+         (except in the FIT file you upload). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <queries>
         <intent>
@@ -55,7 +61,7 @@
         <service
             android:name=".service.WorkoutService"
             android:exported="false"
-            android:foregroundServiceType="health" />
+            android:foregroundServiceType="health|location" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -23,8 +23,8 @@ android {
         // Only ever runs on the Galaxy S24 (One UI 8 / Android 16), so no backwards compatibility.
         minSdk = 36
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3 (heart rate)"
+        versionCode = 4
+        versionName = "0.4 (GPS + free run)"
 
         buildConfigField("String", "STRAVA_CLIENT_ID", quoted(localProps.getProperty("strava.clientId", "")))
         buildConfigField("String", "STRAVA_CLIENT_SECRET", quoted(localProps.getProperty("strava.clientSecret", "")))

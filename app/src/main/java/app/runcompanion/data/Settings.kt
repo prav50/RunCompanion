@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.runcompanion.core.CueSettings
 import app.runcompanion.core.HrZones
+import app.runcompanion.core.KmItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -27,6 +28,9 @@ data class AppSettings(
     val periodicStatus: Boolean = false,
     val periodicMinutes: Int = 5,
     val noEarphones: NoEarphones = NoEarphones.SPEAKER,
+    // The three cue switches (28 Nov): each on or off on its own, in Settings and on Preview.
+    val voiceOn: Boolean = true,
+    val beepsOn: Boolean = true,
     val vibration: Boolean = true,
     /** Developer setting: 1 = normal, 10 or 30 = test mode. */
     val testSpeed: Int = 1,
@@ -39,7 +43,19 @@ data class AppSettings(
     /** Lowest bpm of zones 1–5, e.g. "120,135,150,165,178" (copied from the Fenix 6). */
     val customZones: String = "",
     val zoneAlerts: Boolean = true,
+    // Phase 6: GPS
+    val gps: Boolean = true,
+    val paceAlerts: Boolean = true,
+    /** Spoken readout at each kilometre (off by default). */
+    val kmReadout: Boolean = false,
+    /** What the readout says, in order, e.g. "distance,hr,segment". */
+    val kmItems: String = KmItem.format(KmItem.DEFAULT),
 ) {
+    /** True if no cue at all would reach you during a run. */
+    val allCuesOff: Boolean get() = !voiceOn && !beepsOn && !vibration
+
+    fun kmItemList(): List<KmItem> = KmItem.parse(kmItems)
+
     /** The zones in use, or null if neither max HR nor custom zones are set. */
     fun hrZones(): HrZones? = when {
         useCustomZones -> HrZones.parse(customZones)
@@ -74,6 +90,8 @@ class SettingsStore private constructor(context: Context) {
             .putBoolean("periodicStatus", s.periodicStatus)
             .putInt("periodicMinutes", s.periodicMinutes)
             .putString("noEarphones", s.noEarphones.name)
+            .putBoolean("voiceOn", s.voiceOn)
+            .putBoolean("beepsOn", s.beepsOn)
             .putBoolean("vibration", s.vibration)
             .putInt("testSpeed", s.testSpeed)
             .putString("hrAddress", s.hrAddress)
@@ -82,6 +100,10 @@ class SettingsStore private constructor(context: Context) {
             .putBoolean("useCustomZones", s.useCustomZones)
             .putString("customZones", s.customZones)
             .putBoolean("zoneAlerts", s.zoneAlerts)
+            .putBoolean("gps", s.gps)
+            .putBoolean("paceAlerts", s.paceAlerts)
+            .putBoolean("kmReadout", s.kmReadout)
+            .putString("kmItems", s.kmItems)
             .apply()
         _state.value = s
     }
@@ -97,6 +119,8 @@ class SettingsStore private constructor(context: Context) {
             periodicStatus = prefs.getBoolean("periodicStatus", d.periodicStatus),
             periodicMinutes = prefs.getInt("periodicMinutes", d.periodicMinutes),
             noEarphones = runCatching { NoEarphones.valueOf(prefs.getString("noEarphones", d.noEarphones.name)!!) }.getOrDefault(d.noEarphones),
+            voiceOn = prefs.getBoolean("voiceOn", d.voiceOn),
+            beepsOn = prefs.getBoolean("beepsOn", d.beepsOn),
             vibration = prefs.getBoolean("vibration", d.vibration),
             testSpeed = prefs.getInt("testSpeed", d.testSpeed),
             hrAddress = prefs.getString("hrAddress", null),
@@ -105,6 +129,10 @@ class SettingsStore private constructor(context: Context) {
             useCustomZones = prefs.getBoolean("useCustomZones", d.useCustomZones),
             customZones = prefs.getString("customZones", d.customZones) ?: "",
             zoneAlerts = prefs.getBoolean("zoneAlerts", d.zoneAlerts),
+            gps = prefs.getBoolean("gps", d.gps),
+            paceAlerts = prefs.getBoolean("paceAlerts", d.paceAlerts),
+            kmReadout = prefs.getBoolean("kmReadout", d.kmReadout),
+            kmItems = prefs.getString("kmItems", d.kmItems) ?: d.kmItems,
         )
     }
 

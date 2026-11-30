@@ -9,10 +9,19 @@ import java.io.ByteArrayOutputStream
  *   file_id → event(timer start) → record (1/s) interleaved with lap (one per segment)
  *   → event(timer stop) → session → activity
  * It was used instead of Garmin's FIT SDK so the core can be tested off-device and the build
- * has no extra dependency. Heart rate, distance and GPS slots are ready for Phases 2 and 6.
+ * has no extra dependency. Heart rate (Phase 2), and position, distance and speed (Phase 6) are
+ * written when recorded; missing values use FIT's "invalid" marker so they're simply ignored.
  */
 
-data class FitRecord(val timestampMs: Long, val heartRate: Int? = null)
+data class FitRecord(
+    val timestampMs: Long,
+    val heartRate: Int? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    /** Cumulative distance from the start of the run, in metres. */
+    val distanceM: Double? = null,
+    val speedMps: Double? = null,
+)
 
 data class FitLap(
     val startMs: Long,
@@ -21,6 +30,7 @@ data class FitLap(
     val avgHr: Int? = null,
     val maxHr: Int? = null,
     val manual: Boolean = false,
+    val distanceM: Double? = null,
 )
 
 data class FitActivity(
@@ -31,6 +41,7 @@ data class FitActivity(
     val records: List<FitRecord>,
     val avgHr: Int? = null,
     val maxHr: Int? = null,
+    val distanceM: Double? = null,
     /** Local time offset from UTC in seconds, for the activity's local timestamp. */
     val utcOffsetSec: Int = 0,
 )
@@ -48,6 +59,15 @@ object FitEncoder {
     private const val UINT16 = 0x84
     private const val UINT32 = 0x86
     private const val UINT32Z = 0x8C
+    private const val SINT32 = 0x85
+
+    private const val INVALID_UINT8 = 0xFF
+    private const val INVALID_UINT16 = 0xFFFF
+    private const val INVALID_UINT32 = 0xFFFFFFFFL
+    private const val INVALID_SINT32 = 0x7FFFFFFF
+
+    /** Degrees to FIT "semicircles". */
+    fun semicircles(deg: Double): Int = Math.round(deg * (2147483648.0 / 180.0)).toInt()
 
     // Global message numbers
     private const val MSG_FILE_ID = 0
@@ -76,7 +96,11 @@ object FitEncoder {
     ))
     private val recordDef = Def(2, MSG_RECORD, listOf(
         Field(253, 4, UINT32), // timestamp
+        Field(0, 4, SINT32),   // position_lat (semicircles)
+        Field(1, 4, SINT32),   // position_long
         Field(3, 1, UINT8),    // heart_rate
+        Field(5, 4, UINT32),   // distance (m × 100)
+        Field(6, 2, UINT16),   // speed (m/s × 1000)
     ))
     private val lapDef = Def(3, MSG_LAP, listOf(
         Field(254, 2, UINT16), // message_index
@@ -86,6 +110,8 @@ object FitEncoder {
         Field(2, 4, UINT32),   // start_time
         Field(7, 4, UINT32),   // total_elapsed_time (s × 1000)
         Field(8, 4, UINT32),   // total_timer_time (s × 1000)
+        Field(9, 4, UINT32),   // total_distance (m × 100)
+        Field(13, 2, UINT16),  // avg_speed (m/s × 1000)
         Field(15, 1, UINT8),   // avg_heart_rate
         Field(16, 1, UINT8),   // max_heart_rate
         Field(24, 1, ENUM),    // lap_trigger
@@ -101,6 +127,8 @@ object FitEncoder {
         Field(6, 1, ENUM),     // sub_sport
         Field(7, 4, UINT32),   // total_elapsed_time
         Field(8, 4, UINT32),   // total_timer_time
+        Field(9, 4, UINT32),   // total_distance (m × 100)
+        Field(14, 2, UINT16),  // avg_speed (m/s × 1000)
         Field(16, 1, UINT8),   // avg_heart_rate
         Field(17, 1, UINT8),   // max_heart_rate
         Field(25, 2, UINT16),  // first_lap_index
@@ -150,17 +178,18 @@ object FitEncoder {
             val lapEnd = fitTime(lap.endMs)
             while (r < records.size && fitTime(records[r].timestampMs) <= lapEnd) {
                 val rec = records[r++]
-                data.msg(recordDef, fitTime(rec.timestampMs), rec.heartRate ?: 0xFF)
+                writeRecord(data, rec)
             }
             data.msg(
                 lapDef, i, lapEnd, EVENT_LAP, EVENT_TYPE_STOP, fitTime(lap.startMs),
-                lap.endMs - lap.startMs, lap.timerMs, lap.avgHr ?: 0xFF, lap.maxHr ?: 0xFF,
+                lap.endMs - lap.startMs, lap.timerMs, dist(lap.distanceM), avgSpeed(lap.distanceM, lap.timerMs),
+                lap.avgHr ?: INVALID_UINT8, lap.maxHr ?: INVALID_UINT8,
                 if (lap.manual) LAP_TRIGGER_MANUAL else LAP_TRIGGER_TIME, SPORT_RUNNING,
             )
         }
         while (r < records.size) {
             val rec = records[r++]
-            data.msg(recordDef, fitTime(rec.timestampMs), rec.heartRate ?: 0xFF)
+            writeRecord(data, rec)
         }
 
         data.msg(eventDef, end, EVENT_TIMER, EVENT_TYPE_STOP_ALL, 0)
@@ -168,7 +197,8 @@ object FitEncoder {
         data.def(sessionDef)
         data.msg(
             sessionDef, 0, end, EVENT_SESSION, EVENT_TYPE_STOP, start, SPORT_RUNNING, SUB_SPORT_GENERIC,
-            a.endMs - a.startMs, a.timerMs, a.avgHr ?: 0xFF, a.maxHr ?: 0xFF, 0, a.laps.size, 0,
+            a.endMs - a.startMs, a.timerMs, dist(a.distanceM), avgSpeed(a.distanceM, a.timerMs),
+            a.avgHr ?: INVALID_UINT8, a.maxHr ?: INVALID_UINT8, 0, a.laps.size, 0,
         )
 
         data.def(activityDef)
@@ -191,6 +221,23 @@ object FitEncoder {
         out.write((fileCrc shr 8) and 0xFF)
         return out.toByteArray()
     }
+
+    private fun writeRecord(data: Writer, rec: FitRecord) {
+        val hasPos = rec.lat != null && rec.lon != null
+        data.msg(
+            recordDef, fitTime(rec.timestampMs),
+            if (hasPos) semicircles(rec.lat!!) else INVALID_SINT32,
+            if (hasPos) semicircles(rec.lon!!) else INVALID_SINT32,
+            rec.heartRate ?: INVALID_UINT8,
+            dist(rec.distanceM),
+            rec.speedMps?.let { Math.round(it * 1000).coerceIn(0, 0xFFFE) } ?: INVALID_UINT16,
+        )
+    }
+
+    private fun dist(m: Double?): Long = m?.let { Math.round(it * 100) } ?: INVALID_UINT32
+
+    private fun avgSpeed(m: Double?, timerMs: Long): Int =
+        if (m == null || timerMs <= 0) INVALID_UINT16 else Math.round(m / (timerMs / 1000.0) * 1000).toInt().coerceIn(0, 0xFFFE)
 
     private fun putLe(b: ByteArray, off: Int, v: Long, size: Int) {
         for (i in 0 until size) b[off + i] = ((v shr (8 * i)) and 0xFF).toByte()

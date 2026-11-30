@@ -9,8 +9,6 @@ package app.runcompanion.core
  */
 object WorkoutCodec {
 
-    /** Phase 1 only runs time-based segments; anything else is rejected with a clear message. */
-    var allowOnlyTimeSegments = true
 
     fun parseLibrary(text: String): List<Workout> {
         val root = try { Json.parse(text) } catch (e: WorkoutFormatException) {
@@ -65,14 +63,10 @@ object WorkoutCodec {
     private fun parseSegment(m: Map<*, *>): Segment {
         val type = SegmentType.fromJson(m["type"] as? String ?: throw WorkoutFormatException("a step is missing \"type\""))
         val endsBy = EndsBy.fromJson((m["endsBy"] as? String) ?: "time")
-        if (allowOnlyTimeSegments && endsBy != EndsBy.TIME) {
-            throw WorkoutFormatException(
-                if (endsBy == EndsBy.LAP) "lap-press segments arrive in Phase 4" else "distance segments arrive with GPS in Phase 6"
-            )
-        }
+        if (endsBy == EndsBy.LAP) throw WorkoutFormatException("lap-press segments aren't supported (use time or distance)")
         val durationMs = if (endsBy == EndsBy.TIME) parseDuration(m["value"]) else 0L
         if (endsBy == EndsBy.TIME && durationMs < 1000) throw WorkoutFormatException("a segment must be at least 1 second")
-        val distance = if (endsBy == EndsBy.DISTANCE) (m["value"] as? Number)?.toInt() else null
+        val distance = if (endsBy == EndsBy.DISTANCE) parseDistance(m["value"]) else null
         val target = (m["target"] as? Map<*, *>)?.let { t ->
             when {
                 t["hrZone"] is Number -> Target.HrZone((t["hrZone"] as Number).toInt())
@@ -109,6 +103,25 @@ object WorkoutCodec {
             }
             else -> throw WorkoutFormatException("a time segment needs a \"value\" like \"5:00\"")
         }
+    }
+
+    /** Metres, as a number (400) or text ("400", "400 m", "1.5 km"). */
+    fun parseDistance(v: Any?): Int {
+        val m = when (v) {
+            is Number -> v.toDouble()
+            is String -> {
+                val t = v.trim().lowercase().replace(" ", "")
+                when {
+                    t.endsWith("km") -> t.removeSuffix("km").toDoubleOrNull()?.times(1000)
+                    t.endsWith("m") -> t.removeSuffix("m").toDoubleOrNull()
+                    else -> t.toDoubleOrNull()
+                }
+            }
+            else -> null
+        } ?: throw WorkoutFormatException("a distance segment needs a \"value\" in metres, like 400")
+        val r = Math.round(m).toInt()
+        if (r < 50 || r > 100_000) throw WorkoutFormatException("a distance must be between 50 m and 100 km")
+        return r
     }
 
     private fun parsePace(s: String): Target.PaceRange {

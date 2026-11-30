@@ -20,6 +20,10 @@ data class ActiveState(
     val hr: Int? = null,
     val hrZone: Int? = null,
     val hrLink: HrLink? = null,
+    // Phase 6: GPS. gpsLink is null when GPS isn't used for this run.
+    val gpsLink: GpsLink? = null,
+    val distanceM: Double? = null,
+    val paceSecPerKm: Int? = null,
 )
 
 object ActiveSession {
@@ -40,6 +44,10 @@ data class RecoveryData(
     val bootCount: Int,
     val nextSampleActive: Long,
     val engine: EngineSnapshot,
+    // Phase 6
+    val gpsWanted: Boolean = false,
+    val kmLast: Int = 0,
+    val kmLastActiveMs: Long = 0,
 )
 
 class RecoveryStore(context: Context) {
@@ -57,6 +65,7 @@ class RecoveryStore(context: Context) {
                 "stepsJson" to d.stepsJson, "speed" to d.speed, "startWall" to d.startWall,
                 "startElapsed" to d.startElapsed, "bootCount" to d.bootCount,
                 "nextSampleActive" to d.nextSampleActive, "engine" to d.engine.toMap(),
+                "gpsWanted" to d.gpsWanted, "kmLast" to d.kmLast, "kmLastActiveMs" to d.kmLastActiveMs,
             ),
             pretty = false,
         )
@@ -78,6 +87,9 @@ class RecoveryStore(context: Context) {
             speed = l("speed").toInt(), startWall = l("startWall"), startElapsed = l("startElapsed"),
             bootCount = l("bootCount").toInt(), nextSampleActive = l("nextSampleActive"),
             engine = EngineSnapshot.fromMap(m["engine"] as Map<*, *>),
+            gpsWanted = m["gpsWanted"] == true,
+            kmLast = (m["kmLast"] as? Number)?.toInt() ?: 0,
+            kmLastActiveMs = (m["kmLastActiveMs"] as? Number)?.toLong() ?: 0,
         )
     } catch (e: Exception) {
         null

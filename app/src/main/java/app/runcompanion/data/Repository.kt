@@ -106,10 +106,11 @@ class Repository(context: Context) {
                 startMs = run.startTime,
                 endMs = end,
                 timerMs = run.timerMs,
-                laps = laps.map { FitLap(it.startTime, it.endTime, it.activeMs, it.avgHr, it.maxHr) },
-                records = samples.map { FitRecord(it.time, it.heartRate) },
+                laps = laps.map { FitLap(it.startTime, it.endTime, it.activeMs, it.avgHr, it.maxHr, distanceM = it.distanceM) },
+                records = samples.map { FitRecord(it.time, it.heartRate, it.latitude, it.longitude, it.distanceM, it.speedMps) },
                 avgHr = run.avgHr,
                 maxHr = run.maxHr,
+                distanceM = run.distanceM,
                 utcOffsetSec = TimeZone.getDefault().getOffset(run.startTime) / 1000,
             )
         )

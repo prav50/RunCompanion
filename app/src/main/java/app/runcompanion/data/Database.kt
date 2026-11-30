@@ -96,6 +96,8 @@ data class SampleEntity(
     val latitude: Double? = null, // Phase 6
     val longitude: Double? = null,
     val speedMps: Double? = null,
+    /** Distance covered since the start of the run, in metres (Phase 6). */
+    val distanceM: Double? = null,
 )
 
 @Dao
@@ -194,7 +196,7 @@ abstract class RunDao {
 
 @Database(
     entities = [WorkoutEntity::class, RunEntity::class, LapEntity::class, SampleEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -212,9 +214,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Phase 6: distance on each sample. Existing runs are kept. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE samples ADD COLUMN distanceM REAL")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "runcompanion.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }
